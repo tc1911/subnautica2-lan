@@ -6,9 +6,9 @@
 - 主机：游戏内点「创建多人游戏」，引擎改用 `IpNetDriver` 监听 **UDP 7777**
 - 客户端：停在主菜单，按 **F8** 打开游戏内叠加层（画在游戏窗口里），
   地址默认 `主机IP:7777`；点「连接」或按 **F9** 直接连
-- 所有玩家都需要安装本 mod，游戏版本必须一致（当前 build 533）
+- 所有玩家都需要安装本 mod，并且都切到 Steam 的 **experimental 测试分支**（版本 0.2.0.1-141370）
 
-仓库：<https://github.com/tc1911/subnautica2-lan> ｜ 版本 `0.1.0` ｜ 支持 build 533
+仓库：<https://github.com/tc1911/subnautica2-lan> ｜ 版本 `0.1.0` ｜ 支持 0.2.0.1-141370（experimental）
 
 > 主机和每个客户端都要用**同一份包**：对比 `sn2lan.log` 第一行的
 > `SN2LAN 0.1.0 (build ...)`。握手只校验协议号（目前都是 1），不同构建之间
@@ -191,7 +191,8 @@ ImGui 帧（例如测试 harness），会自动回退到桌面小窗。
 | 现象 | 处理 |
 | --- | --- |
 | `EOS SDK module not found` | 确认 `Engine\Binaries\Win64\EOSSDK-Win64-Shipping.dll` 存在 |
-| `MH_CreateHook ... NOT_EXECUTABLE` | mod 与游戏版本不匹配（当前仅 build 533） |
+| `unsupported game build: expected the 0.2.0.1-141370 experimental executable` | 游戏不是 experimental 分支的构建；Steam → 属性 → 测试版 → `experimental`，或换回对应的 dll |
+| `MH_CreateHook ... NOT_EXECUTABLE` | mod 与游戏版本不匹配 |
 | 主机点创建报 `Could not retrieve UniqueNetId` | EOS 登录未完成，重启 Steam/游戏后再试 |
 | `handshake ... cannot resolve host` | `config.ini` 里还是 `YOUR-HOST-IP`，或域名写错 |
 | `handshake ... no reply` | 主机侧没有 `control server listening on TCP 7777`（旧包/没启动），或 TCP 7777 没映射 |

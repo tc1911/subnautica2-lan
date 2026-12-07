@@ -24,6 +24,10 @@ void requestJoin(const std::string& target);
 std::string loginOptionsPreview();
 bool joinIssued();
 
+// Diagnostic dump of the hot .data globals (used while re-anchoring
+// GEngine/GWorld for a new game build). Does nothing unless the game
+// directory contains sn2lan_probe.txt.
+
 bool hooksInstalled();
 std::string hookStatus();
 

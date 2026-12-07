@@ -32,6 +32,8 @@ public:
         std::string autoConnect;
         std::string loginOptions;
         uint32_t autoConnectDelaySec = 20;
+        bool skipEosHooks = false;
+        bool skipImGuiHook = false;
     };
 
     struct Stats {
@@ -57,6 +59,8 @@ public:
     const std::string& socketName() const { return options_.socketName; }
     bool passthroughUntilSeen() const { return options_.passthroughUntilSeen; }
     bool forceIpDriver() const { return options_.forceIpDriver; }
+    bool skipEosHooks() const { return options_.skipEosHooks; }
+    bool skipImGuiHook() const { return options_.skipImGuiHook; }
     const std::string& autoConnect() const { return options_.autoConnect; }
     const std::string& loginOptions() const { return options_.loginOptions; }
     uint32_t autoConnectDelaySec() const { return options_.autoConnectDelaySec; }

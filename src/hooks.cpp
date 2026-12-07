@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <fstream>
@@ -64,13 +65,15 @@ void* g_voiceChatTickTarget = nullptr;
 std::atomic<void*> g_unetDriverClass{nullptr};
 std::atomic<bool> g_loggedRequestedDriverClass{false};
 
-// Image-base relative addresses from the build 533 PDB.
-constexpr uintptr_t kStaticLoadClassRva = 0x1878D50;
-constexpr uintptr_t kUNetDriverClassGetterRva = 0x49665A0;
-constexpr uintptr_t kIpNetDriverStaticClassRva = 0x5947B00;
+// Image-base relative addresses taken from the 0.2.0.1-141370 PDB shipped with
+// the Steam "experimental" branch (Subnautica2-Win64-Test.exe). The public
+// branch ships a Shipping build without symbols and uses different addresses.
+constexpr uintptr_t kStaticLoadClassRva = 0x1878790;
+constexpr uintptr_t kUNetDriverClassGetterRva = 0x462D520;
+constexpr uintptr_t kIpNetDriverStaticClassRva = 0x5947AB0;
 // UUWEVoiceChatWorldSubsystem::Tick - crashes when there is no EOS voice
 // session, which is always the case on a plain UDP (frp) connection.
-constexpr uintptr_t kVoiceChatTickRva = 0x682B990;
+constexpr uintptr_t kVoiceChatTickRva = 0x682C0F0;
 constexpr int32_t kStringViewLenOffset = 8;
 
 // --- client auto-connect (plain UDP mode) -------------------------------
@@ -80,7 +83,7 @@ constexpr int32_t kStringViewLenOffset = 8;
 using WorldTickFn = void (*)(void* world, int32_t tickType, float deltaSeconds);
 
 using ImGuiNewFrameFn = void (*)();
-constexpr uintptr_t kImGuiNewFrameRva = 0x6083120;
+constexpr uintptr_t kImGuiNewFrameRva = 0x60830D0;
 ImGuiNewFrameFn g_originalImGuiNewFrame = nullptr;
 void* g_imGuiNewFrameTarget = nullptr;
 WorldTickFn g_originalWorldTick = nullptr;
@@ -88,17 +91,17 @@ void* g_engineTickTarget = nullptr;
 std::atomic<bool> g_connectIssued{false};
 std::chrono::steady_clock::time_point g_hooksInstalledAt{};
 
-constexpr uintptr_t kWorldTickRva = 0x4880370;
-constexpr uintptr_t kSetClientTravelRva = 0x4FEE970;
-constexpr uintptr_t kGEngineRva = 0xDC3BCD8;
+constexpr uintptr_t kWorldTickRva = 0x487FCE0;
+constexpr uintptr_t kSetClientTravelRva = 0x4FEE290;
+constexpr uintptr_t kGEngineRva = 0xDC4AED8;
 // USN2Statics::GetLocalPlayer(UObject* WorldContext) -> USN2LocalPlayer*
-constexpr uintptr_t kGetLocalPlayerRva = 0x7B2B480;
+constexpr uintptr_t kGetLocalPlayerRva = 0x7B2B820;
 // USN2LocalPlayer::GetGameLoginOptions() const -> FString (sret: rcx=buffer, rdx=this)
-constexpr uintptr_t kGetGameLoginOptionsRva = 0x7A52700;
+constexpr uintptr_t kGetGameLoginOptionsRva = 0x7A50AF0;
 // UEngine::GetFirstLocalPlayerController(const UWorld*) -> APlayerController*
-constexpr uintptr_t kGetFirstLocalPlayerControllerRva = 0x4FC70B0;
+constexpr uintptr_t kGetFirstLocalPlayerControllerRva = 0x4FC69D0;
 // APlayerController::GetLocalPlayer() -> ULocalPlayer*
-constexpr uintptr_t kPlayerControllerGetLocalPlayerRva = 0x4B52F60;
+constexpr uintptr_t kPlayerControllerGetLocalPlayerRva = 0x4B528F0;
 constexpr int32_t kTravelAbsolute = 0;
 
 
@@ -451,7 +454,7 @@ void* detourStaticLoadClass(void* baseClass, void* outer, const void* className,
         unetClass = getClass();
         g_unetDriverClass.store(unetClass, std::memory_order_release);
     }
-    if (unetClass == nullptr || baseClass != unetClass) {
+    if (unetClass != nullptr && baseClass != unetClass) {
         return original(baseClass, outer, className, filename, loadFlags, sandbox);
     }
 
@@ -531,19 +534,108 @@ std::wstring gameLoginOptions() {
 }
 
 void detourImGuiNewFrame() {
+    static std::atomic<int> calls{0};
+    const int count = calls.fetch_add(1, std::memory_order_relaxed);
+    if (count < 3) {
+        SN2_LOG_INFO("ImGui::NewFrame detour entered (#%d)", count + 1);
+    }
     sn2lan::gameOverlayFeedInput();
     if (g_originalImGuiNewFrame != nullptr) {
         g_originalImGuiNewFrame();
     }
-    static std::atomic<int> calls{0};
-    const int count = calls.fetch_add(1, std::memory_order_relaxed);
     if (count < 3) {
         SN2_LOG_INFO("ImGui::NewFrame observed (#%d)", count + 1);
     }
     sn2lan::gameOverlayDraw();
 }
 
+
+bool readableRange(const void* p, size_t n) {
+    if (p == nullptr) {
+        return false;
+    }
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(p, &mbi, sizeof(mbi)) != sizeof(mbi)) {
+        return false;
+    }
+    if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) {
+        return false;
+    }
+    const uintptr_t start = reinterpret_cast<uintptr_t>(p);
+    return start + n <= reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+}
+
+uintptr_t vtableRvaOf(const void* object, uintptr_t base) {
+    if (!readableRange(object, sizeof(void*))) {
+        return 0;
+    }
+    const uintptr_t vt = *reinterpret_cast<const uintptr_t*>(object);
+    return vt >= base && vt < base + 0x20000000 ? vt - base : 0;
+}
+
+// One-off graph dump used while re-anchoring: walks UObject::Outer and prints
+// the hot .data globals, so the engine/world pair can be identified at runtime
+// without a PDB.
+void probeObjectGraph(void* self) {
+    HMODULE exe = GetModuleHandleW(nullptr);
+    if (exe == nullptr) {
+        return;
+    }
+    const uintptr_t base = reinterpret_cast<uintptr_t>(exe);
+    SN2_LOG_INFO("probe: voice tick self=%p", self);
+    void* cursor = self;
+    for (int depth = 0; depth < 6 && cursor != nullptr; ++depth) {
+        if (!readableRange(cursor, 0x68)) {
+            SN2_LOG_INFO("probe: outer[%d]=%p unreadable", depth, cursor);
+            break;
+        }
+        const auto* bytes = static_cast<const uint8_t*>(cursor);
+        auto q = [&](size_t off) { return *reinterpret_cast<void* const*>(bytes + off); };
+        SN2_LOG_INFO("probe: outer[%d]=%p vtable=0x%llx class=%p name=%p outer=%p", depth, cursor,
+                     static_cast<unsigned long long>(vtableRvaOf(cursor, base)), q(0x10), q(0x18), q(0x20));
+        for (size_t off = 0x20; off <= 0x60 && depth == 0; off += 8) {
+            void* value = q(off);
+            if (value != nullptr && readableRange(value, 0x40)) {
+                SN2_LOG_INFO("probe:   +0x%02zx = %p vtable=0x%llx", off, value,
+                             static_cast<unsigned long long>(vtableRvaOf(value, base)));
+            }
+        }
+        cursor = q(0x20);
+    }
+    static constexpr uintptr_t kGlobals[] = {0xC39B300, 0xC8A95E8, 0xC6D3D58, 0xC4051F0, 0xC6D3D60,
+                                             0xC95D000, 0xC627EE8, 0xC63D648, 0xC6A8BB0, 0xC15F4B0,
+                                             0xC92BBA8, 0xC8DB558};
+    for (const uintptr_t rva : kGlobals) {
+        void* value = *reinterpret_cast<void**>(base + rva);
+        SN2_LOG_INFO("probe: global 0x%llx = %p vtable=0x%llx", static_cast<unsigned long long>(rva), value,
+                     static_cast<unsigned long long>(vtableRvaOf(value, base)));
+    }
+}
+
+bool probeRequested() {
+    static const bool requested = [] {
+        HMODULE self = nullptr;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                reinterpret_cast<LPCWSTR>(&probeRequested), &self)) {
+            return false;
+        }
+        wchar_t path[MAX_PATH] = {0};
+        if (GetModuleFileNameW(self, path, MAX_PATH) == 0) {
+            return false;
+        }
+        const std::filesystem::path marker =
+            std::filesystem::path(path).parent_path() / L"sn2lan_probe.txt";
+        return std::filesystem::exists(marker);
+    }();
+    return requested;
+}
+
 void detourVoiceChatTick(void* self, float deltaSeconds) {
+    static std::atomic<bool> probed{false};
+    if (!probed.load(std::memory_order_relaxed) && probeRequested() &&
+        !probed.exchange(true, std::memory_order_relaxed)) {
+        probeObjectGraph(self);
+    }
     Tunnel* tunnel = g_tunnel.load(std::memory_order_relaxed);
     if (tunnel != nullptr && tunnel->forceIpDriver()) {
         return;  // no EOS voice session exists in IP mode; ticking it faults
@@ -662,6 +754,8 @@ bool createHook(const char* name, void* target, void* detour, void** original) {
 
 }  // namespace
 
+
+
 bool installHooks(Tunnel* tunnel) {
     std::lock_guard<std::mutex> lock(g_installMutex);
     if (g_hooksCreated.load()) {
@@ -673,6 +767,27 @@ bool installHooks(Tunnel* tunnel) {
     }
 
     const bool ipMode = tunnel->forceIpDriver();
+
+    // Every RVA below comes from a specific executable. Hooking a different
+    // build does not fail loudly in MinHook (the addresses are still mapped),
+    // it freezes the engine instead, so check the prologues first.
+    const uintptr_t exeBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    static constexpr unsigned char kStaticLoadClassPrologue[10] = {0x48, 0x89, 0x5C, 0x24, 0x08,
+                                                                   0x48, 0x89, 0x74, 0x24, 0x10};
+    static constexpr unsigned char kNewFramePrologue[9] = {0x48, 0x8B, 0xC4, 0x53, 0x55,
+                                                           0x57, 0x48, 0x81, 0xEC};
+    const bool buildMatches =
+        std::memcmp(reinterpret_cast<const void*>(exeBase + kStaticLoadClassRva), kStaticLoadClassPrologue,
+                    sizeof(kStaticLoadClassPrologue)) == 0 &&
+        std::memcmp(reinterpret_cast<const void*>(exeBase + kImGuiNewFrameRva), kNewFramePrologue,
+                    sizeof(kNewFramePrologue)) == 0;
+    if (!buildMatches) {
+        SN2_LOG_ERROR("unsupported game build: expected the 0.2.0.1-141370 experimental executable "
+                      "(StaticLoadClass=0x%x NewFrame=0x%x); mod stays idle",
+                      static_cast<unsigned>(kStaticLoadClassRva), static_cast<unsigned>(kImGuiNewFrameRva));
+        return false;
+    }
+
     if (!ipMode) {
         HMODULE eos = ensureEosModule();
         if (eos == nullptr) {
@@ -710,6 +825,10 @@ bool installHooks(Tunnel* tunnel) {
     // Best effort: the ImGui hook only exists in the real game executable, not
     // in test harnesses. A failure here must not disable the tunnel hooks.
     HMODULE exeModule = GetModuleHandleW(nullptr);
+    if (tunnel->skipImGuiHook()) {
+        SN2_LOG_WARN("debug: ImGui hook disabled by config (skip_imgui_hook)");
+        exeModule = nullptr;
+    }
     if (exeModule != nullptr) {
         void* imguiTarget = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(exeModule) + kImGuiNewFrameRva);
         const MH_STATUS imguiStatus = MH_CreateHook(imguiTarget, reinterpret_cast<void*>(&detourImGuiNewFrame),
@@ -726,7 +845,9 @@ bool installHooks(Tunnel* tunnel) {
         SN2_LOG_WARN("main module not found; in-game overlay disabled");
     }
 
-    if (!ipMode) {
+    if (!ipMode && tunnel->skipEosHooks()) {
+        SN2_LOG_WARN("debug: EOS P2P hooks disabled by config (skip_eos_hooks)");
+    } else if (!ipMode) {
         ok = createHook("EOS_P2P_SendPacket", reinterpret_cast<void*>(g_api.sendPacket),
                         reinterpret_cast<void*>(&detourSendPacket),
                         reinterpret_cast<void**>(&g_originalSendPacket)) &&

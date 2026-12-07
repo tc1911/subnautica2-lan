@@ -313,6 +313,8 @@ bool startInternal() {
     options.autoConnect = g_config.autoConnect;
     options.loginOptions = g_config.loginOptions;
     options.autoConnectDelaySec = g_config.autoConnectDelaySec;
+    options.skipEosHooks = g_config.skipEosHooks;
+    options.skipImGuiHook = g_config.skipImGuiHook;
 
     if (g_tunnel == nullptr) {
         g_tunnel = new sn2lan::Tunnel();

@@ -21,6 +21,10 @@ make_install_notes() {
 SN2LAN host package (${version})
 
 Install (no UE4SS needed):
+  0. Steam -> right click Subnautica 2 -> Properties -> Betas -> choose
+     "experimental" (version 0.2.0.1-141370). Every player must use the same
+     branch. On any other build the mod logs "unsupported game build" and
+     stays idle (the game itself still runs).
   1. Copy dwmapi.dll and config.ini into Subnautica2\\Binaries\\Win64\\
      (next to Subnautica2-Win64-Test.exe). Logs land in sn2lan.log there.
   2. Start Steam, log in, then start the game and wait for the main menu.
@@ -43,15 +47,19 @@ Install (no UE4SS needed):
 Every player must run the same package build: compare the first line of
 sn2lan.log ("SN2LAN ${version} (build ...)").
 
-Why not UE4SS: no UE4SS build works with game build 533 (the SN2 fork is stuck
-on the May build and upstream v4.0.0 crashes after the lobby loads), so the mod
-ships its own dwmapi.dll loader.
+Why not UE4SS: no UE4SS build works reliably with the current game version (the
+SN2 fork is stuck on an old build and upstream v4.0.0 crashes after the lobby
+loads), so the mod ships its own dwmapi.dll loader.
 TXT
     else
         cat > "$out" <<TXT
 SN2LAN client package (${version})
 
 Install (no UE4SS needed):
+  0. Steam -> right click Subnautica 2 -> Properties -> Betas -> choose
+     "experimental" (version 0.2.0.1-141370). Every player must use the same
+     branch. On any other build the mod logs "unsupported game build" and
+     stays idle (the game itself still runs).
   1. Copy dwmapi.dll and config.ini into Subnautica2\\Binaries\\Win64\\
      (next to Subnautica2-Win64-Test.exe). Logs land in sn2lan.log there.
   2. config.ini already points at the host: ${host_addr}
@@ -79,9 +87,9 @@ Install (no UE4SS needed):
 Every player must run the same package build: compare the first line of
 sn2lan.log ("SN2LAN ${version} (build ...)").
 
-Why not UE4SS: no UE4SS build works with game build 533 (the SN2 fork is stuck
-on the May build and upstream v4.0.0 crashes after the lobby loads), so the mod
-ships its own dwmapi.dll loader.
+Why not UE4SS: no UE4SS build works reliably with the current game version (the
+SN2 fork is stuck on an old build and upstream v4.0.0 crashes after the lobby
+loads), so the mod ships its own dwmapi.dll loader.
 TXT
     fi
 }

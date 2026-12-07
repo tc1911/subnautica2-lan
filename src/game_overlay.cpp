@@ -17,24 +17,26 @@ namespace sn2lan {
 
 namespace {
 
-// RVAs in Subnautica2-Win64-Test.exe (build 533), resolved from the PDB.
-constexpr uintptr_t kBeginRva = 0x5FDEA10;
-constexpr uintptr_t kEndRva = 0x603F380;
-constexpr uintptr_t kTextUnformattedRva = 0x60D2860;
-constexpr uintptr_t kButtonRva = 0x5FEBDB0;
-constexpr uintptr_t kInputTextRva = 0x60747F0;
-constexpr uintptr_t kSameLineRva = 0x60982F0;
-constexpr uintptr_t kSetNextWindowPosRva = 0x609DD40;
-constexpr uintptr_t kSetNextWindowSizeRva = 0x609DD80;
-constexpr uintptr_t kIsWindowHoveredRva = 0x60799F0;
-constexpr uintptr_t kGetMousePosRva = 0x60698B0;
-constexpr uintptr_t kGetCursorScreenPosRva = 0x6067B30;
-constexpr uintptr_t kIsItemActiveRva = 0x6078A70;
-constexpr uintptr_t kIsItemHoveredRva = 0x6078B10;
-constexpr uintptr_t kSetNextItemWidthRva = 0x609DCC0;
-constexpr uintptr_t kGetIoRva = 0x6068340;
-constexpr uintptr_t kAddMousePosEventRva = 0x5FDA180;
-constexpr uintptr_t kAddMouseButtonEventRva = 0x5FD9FC0;
+// RVAs taken from the 0.2.0.1-141370 PDB (Steam "experimental" branch,
+// Subnautica2-Win64-Test.exe). ImGui sits 0x50 bytes earlier than in build 533,
+// so the old 533 values must not be reused here.
+constexpr uintptr_t kBeginRva = 0x5FDE9C0;
+constexpr uintptr_t kEndRva = 0x603F330;
+constexpr uintptr_t kTextUnformattedRva = 0x60D2810;
+constexpr uintptr_t kButtonRva = 0x5FEBD60;
+constexpr uintptr_t kInputTextRva = 0x60747A0;
+constexpr uintptr_t kSameLineRva = 0x60982A0;
+constexpr uintptr_t kSetNextWindowPosRva = 0x609DCF0;
+constexpr uintptr_t kSetNextWindowSizeRva = 0x609DD30;
+constexpr uintptr_t kIsWindowHoveredRva = 0x60799A0;
+constexpr uintptr_t kGetMousePosRva = 0x6069860;
+constexpr uintptr_t kGetCursorScreenPosRva = 0x6067AE0;
+constexpr uintptr_t kIsItemActiveRva = 0x6078A20;
+constexpr uintptr_t kIsItemHoveredRva = 0x6078AC0;
+constexpr uintptr_t kSetNextItemWidthRva = 0x609DC70;
+constexpr uintptr_t kGetIoRva = 0x60682F0;
+constexpr uintptr_t kAddMousePosEventRva = 0x5FDA130;
+constexpr uintptr_t kAddMouseButtonEventRva = 0x5FD9F70;
 
 struct Vec2 {
     float x;
@@ -541,7 +543,10 @@ void gameOverlayFeedInput() {
             }
         }
     }
-    uintptr_t ctx = *reinterpret_cast<uintptr_t*>(g_exeBase + 0xDC72890);
+    if (g_getIo == nullptr) {
+        return;
+    }
+    const uintptr_t ctx = reinterpret_cast<uintptr_t>(g_getIo());
     if (ctx == 0) {
         return;
     }
@@ -585,7 +590,7 @@ void gameOverlayDraw() {
     }
     startInputHooks();
     if (g_exeBase != 0) {
-        void* ctx = *reinterpret_cast<void**>(g_exeBase + 0xDC72890);
+        void* ctx = g_getIo != nullptr ? g_getIo() : nullptr;
         const uint64_t now = GetTickCount64();
         if (ctx != nullptr && now - g_lastMouseLog > 2000) {
             g_lastMouseLog = now;

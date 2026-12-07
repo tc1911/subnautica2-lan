@@ -75,7 +75,8 @@
 | 现象 | 先看 |
 | --- | --- |
 | 日志里没有 `SN2LAN ... loading from` | `dwmapi.dll` 没放到 `Binaries\Win64\`，或被别的 `dwmapi.dll` 抢先加载 |
-| `MH_CreateHook ... NOT_EXECUTABLE` | mod 与游戏版本不匹配（当前仅 build 533） |
+| `unsupported game build: expected the 0.2.0.1-141370 experimental executable` | 客户端不是 experimental 分支构建 |
+| `MH_CreateHook ... NOT_EXECUTABLE` | mod 与游戏版本不匹配 |
 | `handshake ... cannot resolve host` | `config.ini` 里还是 `YOUR-HOST-IP` 占位符，或域名写错 |
 | `handshake ... no reply` | 主机侧没有 `control server listening on TCP 7777`（旧包/没启动），或 TCP 7777 没映射 |
 | `handshake ... connect timeout` | TCP 7777 不通：frp 只映射了 UDP、防火墙、云安全组 |

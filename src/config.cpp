@@ -111,6 +111,10 @@ bool loadConfig(const std::wstring& path, Config* out, std::string* error) {
             } else {
                 ok = false;
             }
+        } else if (key == "skip_eos_hooks") {
+            ok = parseBool(value, &cfg.skipEosHooks);
+        } else if (key == "skip_imgui_hook") {
+            ok = parseBool(value, &cfg.skipImGuiHook);
         } else if (key == "socket_name") {
             cfg.socketName = value;
         } else if (key == "bind_address" || key == "listen_address") {

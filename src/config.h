@@ -42,6 +42,11 @@ struct Config {
     bool overlay = true;
     std::string overlayMode = "imgui";
 
+    // Debug switches (0.2.0.1 bring-up): leave the EOS hooks or the ImGui hook
+    // out so a hang can be attributed to one of them.
+    bool skipEosHooks = false;
+    bool skipImGuiHook = false;
+
     // IP mode: TCP port for the join handshake (same number as the game's UDP
     // port, so only one port has to be published).
     uint16_t controlPort = 7777;
