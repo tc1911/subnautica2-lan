@@ -119,7 +119,13 @@ SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
    manual join: ClientTravel to <host>:7777?...
    ```
 
-想省掉每次输入，可以在可选的 `config.ini` 里设置 `auto_connect`（见下）。
+想省掉每次输入，可以在可选的 `config.ini` 里设置 `auto_connect`（见下）；IP 模式下
+它不再等 EOS 隧道的主机信号，启动约 `auto_connect_delay` 秒后（再等最多 45 秒登录串）
+自动 `join`。
+
+> 第一次进图要在客户端编译地图着色器，可能超过引擎的 60 秒超时
+> （游戏日志 `Connection TIMED OUT` 后被踢回大厅）。这是客户端的加载时间，不是
+> 握手或 frp 的问题：再输入一次 `join` 即可，第二次因为着色器已缓存会快很多。
 
 ## 控制台窗口
 
@@ -136,6 +142,10 @@ SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
 | `help` | 命令列表 |
 
 命令大小写不敏感；`connect` 是 `join` 的别名。窗口关掉不影响游戏，日志仍然写文件。
+
+控制台是**独立的系统窗口**，点它就会从游戏手里抢走焦点：独占全屏下游戏可能因此
+重新套用分辨率，看起来像“窗口乱跳”。把游戏设成**窗口化全屏（无边框）**即可
+（见文末「排障」）。
 
 ## 身份：SteamID、SonarPlayerId 和游客
 
@@ -165,8 +175,8 @@ SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
 | `control_port` | `7777` | IP 模式 TCP 握手端口（与游戏 UDP 同号） |
 | `bind_port` | `28015` | EOS 隧道本地端口；客户端建议 `0`（系统分配） |
 | `host` / `host_port` | — | EOS 隧道模式下主机地址 |
-| `auto_connect` | 空 | 可选：启动后自动进图地址，如 `1.2.3.4:7777` |
-| `auto_connect_delay` | `20` | 等多少秒再进（1–600） |
+| `auto_connect` | 空 | 可选：启动后自动进图地址，如 `1.2.3.4:7777`（IP 模式可用） |
+| `auto_connect_delay` | `20` | 等多少秒再进（1–600）；之后还会最多等 45 秒登录串 |
 | `login_options` | 空 | 手动指定登录串，空则自动抓日志 |
 | `mtu` | `1400` | 隧道分片大小（512–2000） |
 | `debug` | `false` | 详细日志（排障时打开） |
@@ -183,6 +193,8 @@ SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
 ## 已知限制
 
 - EOS 语音聊天在 IP 模式下被禁用（第三方语音替代）。
+- 没有游戏内叠加层：加入要在控制台窗口里输入 `join`（0.1.0 起）。
+- 控制台是独立窗口，会抢焦点；独占全屏下切换焦点可能让游戏窗口重新套用分辨率。
 - 依赖 Sonar 账号的功能（云端同步等）在 `SonarPlayerId` 为空时不可用。
 - 只支持 IPv4；主机存档制，没有专用服务器。
 - 主机和客户端必须使用同一游戏版本；主机崩溃/退出后客户端会断开。
@@ -204,6 +216,8 @@ SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
 | `handshake ... no reply` | 主机侧没有 `handshake port 7777 (tcp) is listening`（没启动/旧 DLL），或 TCP 7777 没映射 |
 | `handshake ... connect timeout` | TCP 7777 不通：frp 只映射了 UDP、防火墙、云安全组 |
 | 握手成功但进不去 | 主机侧确认 `IpNetDriver listening on port 7777`；UDP 7777 是否映射 |
+| 进图时被踢回大厅，日志 `Connection TIMED OUT` | 客户端首次加载/编译着色器超过 60 秒；再 `join` 一次，第二次会快很多 |
+| 点控制台后游戏窗口跳动/变小 | 游戏用了独占全屏：设置里改成**窗口化全屏/无边框**，分辨率选显示器原生值；Linux+niri 可给游戏窗口加 `open-fullscreen true` 规则 |
 | 进图瞬间崩溃 | 确认 `force_ip_driver=1` 且日志有 `voice chat tick suppressed` |
 | 某位玩家掉帧/卡顿 | 与网络无关：先用单人模式对照，排查首次着色器编译、GC、机器性能 |
 | 人物创建是灰的 | 登录串里连 SteamID 都没有，检查 `login_options` |

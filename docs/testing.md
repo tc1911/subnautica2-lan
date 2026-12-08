@@ -51,7 +51,7 @@
 
 ### 客机
 
-1. 放同样的两个文件，**不需要改任何配置**。
+1. 只放 `dwmapi.dll` 这一个文件，**不需要改任何配置**。
 2. 启动游戏，等主菜单出现，然后在控制台窗口输入：
 
    ```
@@ -76,6 +76,23 @@
 
    游戏日志 `Subnautica2\Saved\Logs\Subnautica2.log` 出现
    `Welcomed by server (Level: /Game/Maps/Main/L_Main)` 即已进入主机世界。
+
+5. 客户端**第一次**进图要编译地图着色器，可能超过引擎的 60 秒超时：
+   日志出现 `UNetConnection::Tick: Connection TIMED OUT` 后被踢回大厅。
+   再执行一次 `join` 即可（着色器已缓存，第二次通常 10–30 秒进图）。
+
+### 免输入的自动加入（可选）
+
+在 DLL 同目录自建 `config.ini`：
+
+```ini
+[tunnel]
+auto_connect = <host>:7777
+auto_connect_delay = 3
+```
+
+启动后 `auto_connect_delay` 秒 + 最多 45 秒等登录串，然后自动握手进图；
+IP 模式下不需要 EOS 隧道的主机信号（`hostReady`）。
 
 ### 控制台可用命令
 

@@ -51,15 +51,22 @@ Install (no UE4SS needed, one package for host and client):
        handshake ok, joining ...          -> loading the host's world
        host is online, but it has not clicked Create multiplayer yet
        handshake failed: ...              -> wrong address / frp / firewall
-  5. Other commands: "status", "port 7777", "version", "clear", "help".
-  6. Identity: with a SteamID you keep your save and items. SonarPlayerId is
+  5. The first join compiles the map's shaders on the guest, which can exceed
+     the engine's 60 s timeout ("Connection TIMED OUT" in the game log, back to
+     the lobby). Just type "join" again - the second time is fast.
+  6. Other commands: "status", "port 7777", "version", "clear", "help".
+  7. Identity: with a SteamID you keep your save and items. SonarPlayerId is
      only present when the game can reach api.live.subnautica.net; without it
      you still keep your SteamID, and only a SteamID-less launch is a guest
      (character creation disabled).
-  7. Voice chat is unavailable in IP mode (there is no EOS voice session).
-  8. Linux/Proton: launch with WINEDLLOVERRIDES="dwmapi=n,b" %command%
+  8. Voice chat is unavailable in IP mode (there is no EOS voice session).
+  9. The console is a separate window and takes focus away from the game. If the
+     game runs exclusive fullscreen it will re-apply its resolution on every
+     focus change (the window appears to jump/resize); set the game to
+     "Windowed Fullscreen" (borderless) at the monitor's native resolution.
+ 10. Linux/Proton: launch with WINEDLLOVERRIDES="dwmapi=n,b" %command%
      (or set dwmapi=native,builtin in the prefix registry).
-  9. Uninstall: delete dwmapi.dll.
+ 11. Uninstall: delete dwmapi.dll.
 
 Logs: sn2lan.log next to the DLL. Every player should run the same build:
 compare the first console line ("SN2LAN ${version} ...").
