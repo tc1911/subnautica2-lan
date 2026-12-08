@@ -648,8 +648,11 @@ void detourWorldTick(void* world, int32_t tickType, float deltaSeconds) {
     }
     const bool manual = !target.empty();
     if (!manual) {
+        // In IP mode there is no tunnel hello, so host readiness is decided by
+        // the TCP handshake probe that runs just below; the EOS tunnel needs
+        // the host to signal its listen server before we travel.
         if (g_connectIssued.load(std::memory_order_relaxed) || tunnel->autoConnect().empty() ||
-            !tunnel->hostReady()) {
+            (!tunnel->forceIpDriver() && !tunnel->hostReady())) {
             return;
         }
         if (std::chrono::steady_clock::now() - g_hooksInstalledAt <
