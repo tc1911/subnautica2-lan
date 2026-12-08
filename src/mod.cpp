@@ -241,6 +241,7 @@ void handleJoinRequest(const std::string& target) {
             return;
         }
         sn2lan::consolePrintf("connecting to %s:%u ...", host.c_str(), port);
+        SN2_LOG_INFO("probe %s:%u (tcp handshake)", host.c_str(), port);
         sn2lan::control::Status status = sn2lan::control::Status::NotReady;
         std::string error;
         if (!sn2lan::control::probe(host, port, &status, &error)) {
@@ -251,6 +252,8 @@ void handleJoinRequest(const std::string& target) {
         }
         if (status == sn2lan::control::Status::NotReady) {
             g_probeStatus.store(1);
+            SN2_LOG_INFO("host %s:%u is online but has not created a multiplayer session yet",
+                         host.c_str(), port);
             sn2lan::consolePrintf("host is online, but it has not clicked Create multiplayer yet");
             return;
         }
