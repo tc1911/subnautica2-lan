@@ -6,7 +6,7 @@
 namespace sn2lan {
 
 struct Config {
-    bool enabled = false;
+    bool enabled = true;
     bool isHost = false;
     std::string socketName = "GameNetDriver";
 
@@ -29,23 +29,18 @@ struct Config {
     // fall back to EOS again.
     uint32_t peerTimeoutMs = 10000;
 
-    // EXPERIMENTAL (build 533 only): replace the game's NetDriverEOS with the
-    // engine's plain-UDP IpNetDriver so the host listens on a normal port.
-    bool forceIpDriver = false;
+    // Replace the game's NetDriverEOS with the engine's plain-UDP IpNetDriver so
+    // whoever clicks "Create multiplayer" listens on a normal UDP port.
+    bool forceIpDriver = true;
 
     // Client only: "ip:port" to ClientTravel to once the game world is up.
     // Empty disables it. Used for the plain-UDP (IpNetDriver) join path.
     std::string autoConnect;
     std::string loginOptions;
 
-    // In-game overlay (F8) with a manual "join IP:port" box.
-    bool overlay = true;
-    std::string overlayMode = "imgui";
-
-    // Debug switches (0.2.0.1 bring-up): leave the EOS hooks or the ImGui hook
-    // out so a hang can be attributed to one of them.
+    // Debug switch (0.2.0.1 bring-up): leave the EOS hooks out so a hang can be
+    // attributed to them.
     bool skipEosHooks = false;
-    bool skipImGuiHook = false;
 
     // IP mode: TCP port for the join handshake (same number as the game's UDP
     // port, so only one port has to be published).

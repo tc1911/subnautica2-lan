@@ -113,8 +113,6 @@ bool loadConfig(const std::wstring& path, Config* out, std::string* error) {
             }
         } else if (key == "skip_eos_hooks") {
             ok = parseBool(value, &cfg.skipEosHooks);
-        } else if (key == "skip_imgui_hook") {
-            ok = parseBool(value, &cfg.skipImGuiHook);
         } else if (key == "socket_name") {
             cfg.socketName = value;
         } else if (key == "bind_address" || key == "listen_address") {
@@ -127,15 +125,6 @@ bool loadConfig(const std::wstring& path, Config* out, std::string* error) {
             ok = parsePort(value, &cfg.hostPort);
         } else if (key == "mtu") {
             ok = parseSize(value, &cfg.mtu);
-        } else if (key == "overlay") {
-            ok = parseBool(value, &cfg.overlay);
-        } else if (key == "overlay_mode") {
-            const std::string mode = lower(value);
-            if (mode == "window" || mode == "imgui" || mode == "none") {
-                cfg.overlayMode = mode;
-            } else {
-                cfg.overlayMode = "imgui";
-            }
         } else if (key == "debug") {
             ok = parseBool(value, &cfg.debug);
         } else if (key == "passthrough_until_seen") {
@@ -179,9 +168,9 @@ bool loadConfig(const std::wstring& path, Config* out, std::string* error) {
     if (cfg.mtu < 512 || cfg.mtu > 2000) {
         cfg.mtu = 1400;
     }
-    if (!cfg.isHost && (cfg.hostAddress.empty() || cfg.hostPort == 0)) {
+    if (!cfg.forceIpDriver && !cfg.isHost && (cfg.hostAddress.empty() || cfg.hostPort == 0)) {
         if (error) {
-            *error = "client mode requires host=<public ip> and host_port=<port>";
+            *error = "EOS tunnel mode (force_ip_driver = 0) requires host=<public ip> and host_port=<port>";
         }
         return false;
     }

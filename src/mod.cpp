@@ -2,18 +2,18 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
 #include "config.h"
+#include "console.h"
 #include "control.h"
 #include "hooks.h"
 #include "log.h"
 #include "crashlog.h"
-#include "game_overlay.h"
-#include "overlay.h"
 #include "tunnel.h"
 
 namespace {
@@ -23,8 +23,8 @@ std::atomic<bool> g_started{false};
 std::atomic<bool> g_stopRequested{false};
 std::atomic<bool> g_enabled{false};
 
-// Allocated once and never destroyed: the EOS detours keep a raw pointer to
-// it, so freeing it on stop would be a use-after-free. stop() makes it inert.
+// Allocated once and never destroyed: the detours keep a raw pointer to it, so
+// freeing it on stop would be a use-after-free. stop() makes it inert.
 sn2lan::Tunnel* g_tunnel = nullptr;
 sn2lan::Config g_config;
 std::wstring g_moduleDir;
@@ -35,16 +35,22 @@ sn2lan::control::Server g_control;
 
 std::atomic<int> g_probeStatus{0};  // 0=unknown, 1=not ready, 2=ready
 
-std::mutex g_noticeMutex;
-std::string g_notice;
-std::string g_noticeEn;
-uint64_t g_noticeUntil = 0;
+std::string trim(const std::string& text) {
+    const size_t first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return std::string();
+    }
+    const size_t last = text.find_last_not_of(" \t\r\n");
+    return text.substr(first, last - first + 1);
+}
 
-void setNotice(const std::string& text, const std::string& textEn, uint64_t ms = 5000) {
-    std::lock_guard<std::mutex> lock(g_noticeMutex);
-    g_notice = text;
-    g_noticeEn = textEn;
-    g_noticeUntil = GetTickCount64() + ms;
+std::string lower(std::string text) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return text;
 }
 
 bool parseHostPort(const std::string& target, std::string* host, uint16_t* port) {
@@ -99,84 +105,105 @@ std::wstring joinPath(const std::wstring& dir, const wchar_t* name) {
     return out;
 }
 
-std::string identitySummary() {
-    const std::string preview = sn2lan::loginOptionsPreview();
-    if (!preview.empty()) {
-        return "身份: 已读取账号登录信息（含 SonarPlayerId/SteamID）";
-    }
-    return "身份: 等待账号登录，暂时仅 SteamID（物品仍保留）";
+void printHelp() {
+    sn2lan::consolePrintf("commands:");
+    sn2lan::consolePrintf("  join <ip[:port]>  connect to a host, e.g. join 118.190.134.70:7777");
+    sn2lan::consolePrintf("  status            show mode, listen state, peers, identity");
+    sn2lan::consolePrintf("  port <n>          change the handshake port (default 7777)");
+    sn2lan::consolePrintf("  version           print the mod version");
+    sn2lan::consolePrintf("  clear             clear this window");
+    sn2lan::consolePrintf("to host: just click Create multiplayer in the game.");
 }
 
-void pushOverlayState() {
-    if (g_tunnel == nullptr) {
-        return;
-    }
-    sn2lan::OverlayState state;
-    state.isHost = g_config.isHost;
-    state.ipMode = g_config.forceIpDriver;
-    state.controlPort = g_config.controlPort;
-    state.hostAddress = g_config.hostAddress;
-    const bool ready = g_tunnel->hostReady();
-    const size_t peers = g_tunnel->peerCount();
-    const bool issued = sn2lan::joinIssued();
-    state.hostReady = ready;
-    state.joinIssued = issued;
-    state.peerCount = static_cast<int>(peers);
-    state.probeStatus = g_probeStatus.load(std::memory_order_relaxed);
-    state.identityReady = !sn2lan::loginOptionsPreview().empty();
-
-    if (g_config.isHost) {
-        state.target = "127.0.0.1:" + std::to_string(g_config.controlPort);
-        state.line1 = g_config.forceIpDriver
-                          ? "角色: 主机 · TCP/UDP " + std::to_string(g_config.controlPort)
-                          : "角色: 主机 · 游戏 UDP 7777 · 隧道 UDP 28015";
-        state.line2 = ready ? "状态: 房间已开放，等待玩家加入" : "状态: 请在游戏内点「创建多人游戏」";
-        state.line2 += " · 直连客户端 " + std::to_string(peers);
-    } else {
-        state.target = g_config.autoConnect.empty()
-                           ? g_config.hostAddress + ":" + std::to_string(g_config.controlPort)
-                           : g_config.autoConnect;
-        state.line1 = "角色: 客户端 · 目标 " + state.target;
-        const int probe = g_probeStatus.load(std::memory_order_relaxed);
-        if (issued) {
-            state.line2 = "状态: 已发送连接请求，正在载入…";
-        } else if (probe == 2 || ready) {
-            state.line2 = "状态: 主机已就绪，可以连接";
-        } else if (probe == 1) {
-            state.line2 = "状态: 主机在线，但还没开房";
-        } else {
-            state.line2 = "状态: 未检测到主机（也可以直接尝试连接）";
-        }
-        state.line2 += " · 隧道 peer " + std::to_string(peers);
-    }
-    state.line3 = identitySummary();
-    state.message = "F8 显示/隐藏 · 主机请先在游戏内创建多人游戏";
-    {
-        std::lock_guard<std::mutex> lock(g_noticeMutex);
-        if (!g_notice.empty() && GetTickCount64() < g_noticeUntil) {
-            state.message = g_notice;
-            state.messageEn = g_noticeEn;
-        }
-    }
-    sn2lan::overlaySetState(state);
-    sn2lan::gameOverlaySetState(state);
+void printStatus() {
+    const bool ready = g_tunnel != nullptr && g_tunnel->hostReady();
+    const size_t peers = g_tunnel != nullptr ? g_tunnel->peerCount() : 0;
+    sn2lan::consolePrintf("mode      : %s", g_config.forceIpDriver ? "ip (plain UDP)" : "eos tunnel");
+    sn2lan::consolePrintf("handshake : tcp %u %s", g_config.controlPort,
+                          g_control.running() ? "(listening)" : "(not listening)");
+    sn2lan::consolePrintf("host room : %s", ready ? "open (this machine hosts)" : "closed - click Create multiplayer in game");
+    sn2lan::consolePrintf("peers     : %zu", peers);
+    sn2lan::consolePrintf("identity  : %s", sn2lan::loginOptionsPreview().empty()
+                                                   ? "waiting for account login (SteamID only)"
+                                                   : "ready (SonarPlayerId + SteamID)");
+    sn2lan::consolePrintf("hooks     : %s", sn2lan::hooksInstalled() ? "installed" : "not installed");
 }
 
 void handleJoinRequest(const std::string& target);
 
+bool startControlServer(uint16_t port) {
+    g_control.stop();
+    const bool ok = g_control.start(port, []() {
+        return g_tunnel != nullptr && g_tunnel->hostReady();
+    });
+    if (ok) {
+        SN2_LOG_INFO("handshake port %u (tcp) is listening", port);
+    } else {
+        SN2_LOG_WARN("control server failed to bind TCP %u (in use? firewall?)", port);
+    }
+    return ok;
+}
+
+void consoleCommand(const std::string& raw) {
+    const std::string line = trim(raw);
+    if (line.empty()) {
+        return;
+    }
+    const size_t space = line.find(' ');
+    const std::string command = lower(line.substr(0, space));
+    const std::string args = space == std::string::npos ? std::string() : trim(line.substr(space + 1));
+
+    if (command == "help" || command == "?") {
+        printHelp();
+    } else if (command == "join" || command == "connect") {
+        if (args.empty()) {
+            sn2lan::consolePrintf("usage: join <ip[:port]>   e.g. join 118.190.134.70:7777");
+            return;
+        }
+        handleJoinRequest(args);
+    } else if (command == "status") {
+        printStatus();
+    } else if (command == "port") {
+        const long value = std::strtol(args.c_str(), nullptr, 10);
+        if (args.empty() || value <= 0 || value > 65535) {
+            sn2lan::consolePrintf("usage: port <1-65535>");
+            return;
+        }
+        g_config.controlPort = static_cast<uint16_t>(value);
+        startControlServer(g_config.controlPort);
+        sn2lan::consolePrintf("handshake port set to %u", g_config.controlPort);
+    } else if (command == "version" || command == "ver") {
+        sn2lan::consolePrintf("SN2LAN 0.1.0 (%s mode)", g_config.forceIpDriver ? "ip" : "eos");
+    } else if (command == "clear" || command == "cls") {
+        sn2lan::consoleClear();
+    } else {
+        sn2lan::consolePrintf("unknown command '%s' - type help", command.c_str());
+    }
+}
+
 void supervisorLoop() {
     int attempt = 0;
-    const uint64_t startedAt = GetTickCount64();
-    bool overlayFallbackStarted = false;
-    bool overlayFallbackResolved = false;
     uint64_t lastHealthLog = GetTickCount64();
     while (!g_stopRequested.load(std::memory_order_relaxed)) {
         if (g_enabled.load(std::memory_order_relaxed) && !sn2lan::hooksInstalled()) {
             ++attempt;
             if (sn2lan::installHooks(g_tunnel)) {
-                SN2_LOG_INFO("EOS hooks ready after %d attempt(s)", attempt);
+                SN2_LOG_INFO("hooks ready after %d attempt(s)", attempt);
             } else {
                 SN2_LOG_WARN("hook attempt %d failed, retrying in 1s", attempt);
+            }
+        }
+
+        if (g_tunnel != nullptr) {
+            static bool lastReady = false;
+            const bool ready = g_tunnel->hostReady();
+            if (ready != lastReady) {
+                lastReady = ready;
+                if (ready) {
+                    SN2_LOG_INFO("room: open (this machine is listening) - friends can join now");
+                } else {
+                    SN2_LOG_INFO("room: closed");
+                }
             }
         }
 
@@ -184,35 +211,14 @@ void supervisorLoop() {
         if (g_enabled.load(std::memory_order_relaxed) && now - lastHealthLog >= 60000 && g_tunnel) {
             lastHealthLog = now;
             const sn2lan::Tunnel::Stats stats = g_tunnel->stats();
-            SN2_LOG_INFO("health: sent=%llu recv=%llu bytes_out=%llu bytes_in=%llu parse_errors=%llu queue_drops=%llu %s",
-                         static_cast<unsigned long long>(stats.datagramsSent),
-                         static_cast<unsigned long long>(stats.datagramsReceived),
-                         static_cast<unsigned long long>(stats.bytesSent),
-                         static_cast<unsigned long long>(stats.bytesReceived),
-                         static_cast<unsigned long long>(stats.parseErrors),
-                         static_cast<unsigned long long>(stats.queueDrops),
-                         sn2lan::hookStatus().c_str());
-        }
-
-        if (g_config.overlay && g_config.overlayMode == "imgui" && !overlayFallbackResolved) {
-            const uint64_t frames = sn2lan::gameOverlayFrameCount();
-            if (!overlayFallbackStarted && now - startedAt >= 60000 && frames == 0) {
-                overlayFallbackStarted = true;
-                SN2_LOG_WARN("no ImGui frames after 60s; falling back to the desktop overlay window");
-                sn2lan::overlayStart(&handleJoinRequest);
-            } else if (overlayFallbackStarted && frames > 0) {
-                overlayFallbackResolved = true;
-                SN2_LOG_INFO("ImGui frames arrived; closing the desktop overlay window");
-                sn2lan::overlayStop();
-            } else if (frames > 0) {
-                overlayFallbackResolved = true;
-            }
-        }
-
-        // Retry hook installation quickly while the EOS SDK is still missing,
-        // then settle into a slow health-check cadence.
-        if (g_enabled.load(std::memory_order_relaxed)) {
-            pushOverlayState();
+            SN2_LOG_DEBUG("health: sent=%llu recv=%llu bytes_out=%llu bytes_in=%llu parse_errors=%llu queue_drops=%llu %s",
+                          static_cast<unsigned long long>(stats.datagramsSent),
+                          static_cast<unsigned long long>(stats.datagramsReceived),
+                          static_cast<unsigned long long>(stats.bytesSent),
+                          static_cast<unsigned long long>(stats.bytesReceived),
+                          static_cast<unsigned long long>(stats.parseErrors),
+                          static_cast<unsigned long long>(stats.queueDrops),
+                          sn2lan::hookStatus().c_str());
         }
 
         const int steps = sn2lan::hooksInstalled() ? 50 : 10;
@@ -231,33 +237,30 @@ void handleJoinRequest(const std::string& target) {
         std::string host;
         uint16_t port = g_config.controlPort;
         if (!parseHostPort(target, &host, &port)) {
-            setNotice("地址格式应为 ip:端口", "Use the ip:port format");
+            sn2lan::consolePrintf("usage: join <ip[:port]>   e.g. join 118.190.134.70:7777");
             return;
         }
-        setNotice("正在连接 " + host + ":" + std::to_string(port) + " …",
-                  "Connecting to " + host + ":" + std::to_string(port) + " ...", 15000);
+        sn2lan::consolePrintf("connecting to %s:%u ...", host.c_str(), port);
         sn2lan::control::Status status = sn2lan::control::Status::NotReady;
         std::string error;
         if (!sn2lan::control::probe(host, port, &status, &error)) {
             SN2_LOG_WARN("handshake with %s:%u failed: %s", host.c_str(), port, error.c_str());
             g_probeStatus.store(0);
-            setNotice("连接失败: " + error, "Connect failed: " + error, 8000);
+            sn2lan::consolePrintf("handshake failed: %s (check the address, frp mapping and firewall)", error.c_str());
             return;
         }
         if (status == sn2lan::control::Status::NotReady) {
             g_probeStatus.store(1);
-            setNotice("主机还没点「创建多人游戏」", "Host is online but has not created a game yet", 8000);
+            sn2lan::consolePrintf("host is online, but it has not clicked Create multiplayer yet");
             return;
         }
         if (status == sn2lan::control::Status::VersionMismatch) {
-            setNotice("主机与客户端 mod 版本不一致", "Host and client mod versions differ", 8000);
+            sn2lan::consolePrintf("host runs a different mod version - update both sides");
             return;
         }
         SN2_LOG_INFO("handshake ok, joining %s:%u", host.c_str(), port);
         g_probeStatus.store(2);
-        setNotice("握手成功，正在进图…", "Handshake OK, joining ...", 8000);
-        sn2lan::overlayHide();
-        sn2lan::gameOverlayHide();
+        sn2lan::consolePrintf("handshake ok, joining %s:%u ...", host.c_str(), port);
         sn2lan::requestJoin(host + ":" + std::to_string(port));
     }).detach();
 }
@@ -267,6 +270,8 @@ bool startInternal() {
     if (g_started.load(std::memory_order_relaxed)) {
         return true;
     }
+
+    sn2lan::consoleStart();
 
     g_moduleDir = moduleDir();
     // Env overrides keep multiple instances (and the Wine integration test)
@@ -284,14 +289,17 @@ bool startInternal() {
     const bool configOk = sn2lan::loadConfig(g_configPath, &g_config, &error);
     sn2lan::logInit(g_logPath, g_config.debug);
     sn2lan::installCrashLogger();
-    SN2_LOG_INFO("crash logger installed");
+    sn2lan::consoleSetCommandHandler(&consoleCommand);
 
-    SN2_LOG_INFO("SN2LAN 0.1.0 (build " __DATE__ " " __TIME__ ") loading from %ls", g_moduleDir.c_str());
+    sn2lan::consolePrintf("SN2LAN 0.1.0 (%s mode)", g_config.forceIpDriver ? "ip" : "eos");
+    sn2lan::consolePrintf("host: click Create multiplayer in the game.");
+    sn2lan::consolePrintf("join: type  join <ip[:port]>   e.g.  join 118.190.134.70:7777");
+    sn2lan::consolePrintf("type help for the command list. log file: sn2lan.log");
 
     if (!configOk) {
-        SN2_LOG_ERROR("cannot load config.ini: %s", error.c_str());
-        return false;
+        SN2_LOG_WARN("no usable config.ini (%s); using defaults", error.c_str());
     }
+
     if (!g_config.enabled) {
         SN2_LOG_INFO("tunnel disabled in config.ini, staying idle");
         g_started.store(true);
@@ -314,7 +322,6 @@ bool startInternal() {
     options.loginOptions = g_config.loginOptions;
     options.autoConnectDelaySec = g_config.autoConnectDelaySec;
     options.skipEosHooks = g_config.skipEosHooks;
-    options.skipImGuiHook = g_config.skipImGuiHook;
 
     if (g_tunnel == nullptr) {
         g_tunnel = new sn2lan::Tunnel();
@@ -332,30 +339,16 @@ bool startInternal() {
     g_enabled.store(true);
     g_started.store(true);
     g_supervisor = std::thread(supervisorLoop);
-    // Try once synchronously; the supervisor keeps retrying if EOS is not up yet.
+    // Try once synchronously; the supervisor keeps retrying if the exe is not
+    // ready yet.
     sn2lan::installHooks(g_tunnel);
-    if (g_config.forceIpDriver && g_config.isHost) {
-        const bool ok = g_control.start(g_config.controlPort, []() {
-            return g_tunnel != nullptr && g_tunnel->hostReady();
-        });
-        if (ok) {
-            SN2_LOG_INFO("control server listening on TCP %u", g_config.controlPort);
-        } else {
-            SN2_LOG_WARN("control server failed to bind TCP %u (frp/firewall?)", g_config.controlPort);
-        }
-    }
 
-    if (g_config.overlay) {
-        sn2lan::gameOverlaySetJoinHandler(&handleJoinRequest);
-        if (g_config.overlayMode == "window") {
-            sn2lan::overlayStart(&handleJoinRequest);
-        } else if (g_config.overlayMode == "imgui") {
-            SN2_LOG_INFO("in-game overlay enabled (F8); waiting for ImGui frames");
-        }
-        pushOverlayState();
-    }
-    SN2_LOG_INFO("SN2LAN started (role=%s, mode=%s, passthrough_until_seen=%d)",
-                 g_config.isHost ? "host" : "client", g_config.forceIpDriver ? "ip" : "eos",
+    // Every instance can host: the handshake listener is cheap and answering
+    // "not ready" is what tells a friend whether the room exists.
+    startControlServer(g_config.controlPort);
+
+    SN2_LOG_INFO("SN2LAN started (mode=%s, handshake tcp %u, passthrough_until_seen=%d)",
+                 g_config.forceIpDriver ? "ip" : "eos", g_config.controlPort,
                  g_config.passthroughUntilSeen ? 1 : 0);
     return true;
 }
@@ -374,7 +367,6 @@ void stopInternal() {
     // the socket. The Tunnel object stays alive until process exit.
     sn2lan::removeHooks();
     g_control.stop();
-    sn2lan::overlayStop();
     if (g_tunnel != nullptr) {
         g_tunnel->stop();
     }
@@ -386,7 +378,7 @@ void stopInternal() {
 
 extern "C" __declspec(dllexport) int luaopen_sn2lan(void* /*lua_State*/) {
     // Initialise without touching the Lua stack; the Lua mod only needs this
-    // call to happen once UE4SS has loaded us.
+    // call to happen once the loader has brought us up.
     startInternal();
     return 0;
 }
@@ -413,12 +405,13 @@ extern "C" __declspec(dllexport) const char* sn2lan_status() {
     }
     const sn2lan::Tunnel::Stats stats = g_tunnel ? g_tunnel->stats() : sn2lan::Tunnel::Stats{};
     std::snprintf(buffer, sizeof(buffer),
-                  "state=%s role=%s hooks=%d sent=%llu recv=%llu parse_errors=%llu queue_drops=%llu %s",
-                  running ? "running" : "starting", g_config.isHost ? "host" : "client",
-                  sn2lan::hooksInstalled() ? 1 : 0, static_cast<unsigned long long>(stats.datagramsSent),
+                  "state=%s mode=%s hooks=%d host_ready=%d peers=%zu sent=%llu recv=%llu parse_errors=%llu %s",
+                  running ? "running" : "starting", g_config.forceIpDriver ? "ip" : "eos",
+                  sn2lan::hooksInstalled() ? 1 : 0, (g_tunnel && g_tunnel->hostReady()) ? 1 : 0,
+                  g_tunnel ? g_tunnel->peerCount() : 0,
+                  static_cast<unsigned long long>(stats.datagramsSent),
                   static_cast<unsigned long long>(stats.datagramsReceived),
-                  static_cast<unsigned long long>(stats.parseErrors),
-                  static_cast<unsigned long long>(stats.queueDrops), sn2lan::hookStatus().c_str());
+                  static_cast<unsigned long long>(stats.parseErrors), sn2lan::hookStatus().c_str());
     return buffer;
 }
 

@@ -1,6 +1,5 @@
 #include "hooks.h"
 
-#include "game_overlay.h"
 
 #include <filesystem>
 
@@ -34,7 +33,7 @@ std::atomic<Tunnel*> g_tunnel{nullptr};
 std::mutex g_installMutex;
 std::atomic<bool> g_hooksCreated{false};
 
-// Manual join requested from the overlay.
+// Manual join requested from the console.
 std::mutex g_joinMutex;
 std::string g_joinTarget;
 std::atomic<bool> g_joinRequested{false};
@@ -44,7 +43,7 @@ PFN_EOS_P2P_SendPacket g_originalSendPacket = nullptr;
 PFN_EOS_P2P_ReceivePacket g_originalReceivePacket = nullptr;
 PFN_EOS_P2P_GetNextReceivedPacketSize g_originalGetNextReceivedPacketSize = nullptr;
 
-// --- engine net driver substitution (build 533) -------------------------
+// --- engine net driver substitution (0.2.0.1-141370) --------------------
 // CreateNetDriver_Local loads the driver class through StaticLoadClass with
 // UNetDriver::StaticClass() as the base. Intercepting that single call and
 // returning UIpNetDriver lets the engine's own construction/registration path
@@ -82,10 +81,6 @@ constexpr int32_t kStringViewLenOffset = 8;
 // end of the frame, so calling it from here is safe.
 using WorldTickFn = void (*)(void* world, int32_t tickType, float deltaSeconds);
 
-using ImGuiNewFrameFn = void (*)();
-constexpr uintptr_t kImGuiNewFrameRva = 0x60830D0;
-ImGuiNewFrameFn g_originalImGuiNewFrame = nullptr;
-void* g_imGuiNewFrameTarget = nullptr;
 WorldTickFn g_originalWorldTick = nullptr;
 void* g_engineTickTarget = nullptr;
 std::atomic<bool> g_connectIssued{false};
@@ -533,21 +528,6 @@ std::wstring gameLoginOptions() {
     return cached;
 }
 
-void detourImGuiNewFrame() {
-    static std::atomic<int> calls{0};
-    const int count = calls.fetch_add(1, std::memory_order_relaxed);
-    if (count < 3) {
-        SN2_LOG_INFO("ImGui::NewFrame detour entered (#%d)", count + 1);
-    }
-    sn2lan::gameOverlayFeedInput();
-    if (g_originalImGuiNewFrame != nullptr) {
-        g_originalImGuiNewFrame();
-    }
-    if (count < 3) {
-        SN2_LOG_INFO("ImGui::NewFrame observed (#%d)", count + 1);
-    }
-    sn2lan::gameOverlayDraw();
-}
 
 
 bool readableRange(const void* p, size_t n) {
@@ -659,7 +639,7 @@ void detourWorldTick(void* world, int32_t tickType, float deltaSeconds) {
         return;
     }
 
-    // The overlay can ask for a join at any time; auto_connect keeps working
+    // The console can ask for a join at any time; auto_connect keeps working
     // for unattended clients.
     std::string target;
     if (g_joinRequested.exchange(false)) {
@@ -756,6 +736,27 @@ bool createHook(const char* name, void* target, void* detour, void** original) {
 
 
 
+
+// True when [address, address+length) is committed and readable; used before
+// poking at hard-coded RVAs so a wrong executable fails with a log line instead
+// of an access violation.
+bool isReadable(uintptr_t address, size_t length) {
+    if (address == 0 || length == 0) {
+        return false;
+    }
+    MEMORY_BASIC_INFORMATION info{};
+    if (VirtualQuery(reinterpret_cast<const void*>(address), &info, sizeof(info)) == 0) {
+        return false;
+    }
+    const uintptr_t regionEnd = reinterpret_cast<uintptr_t>(info.BaseAddress) + info.RegionSize;
+    if (info.State != MEM_COMMIT) {
+        return false;
+    }
+    const DWORD readable = PAGE_READONLY | PAGE_READWRITE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                           PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY;
+    return (info.Protect & readable) != 0 && address + length <= regionEnd;
+}
+
 bool installHooks(Tunnel* tunnel) {
     std::lock_guard<std::mutex> lock(g_installMutex);
     if (g_hooksCreated.load()) {
@@ -774,17 +775,21 @@ bool installHooks(Tunnel* tunnel) {
     const uintptr_t exeBase = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     static constexpr unsigned char kStaticLoadClassPrologue[10] = {0x48, 0x89, 0x5C, 0x24, 0x08,
                                                                    0x48, 0x89, 0x74, 0x24, 0x10};
-    static constexpr unsigned char kNewFramePrologue[9] = {0x48, 0x8B, 0xC4, 0x53, 0x55,
-                                                           0x57, 0x48, 0x81, 0xEC};
+    // The test harnesses are not the game: their image is far too small for
+    // these RVAs, and reading there would fault.
+    wchar_t skipBuildCheck[8] = {0};
+    const bool skipBuildCheckEnv =
+        GetEnvironmentVariableW(L"SN2LAN_SKIP_BUILD_CHECK", skipBuildCheck, 8) > 0 &&
+        skipBuildCheck[0] == L'1';
     const bool buildMatches =
-        std::memcmp(reinterpret_cast<const void*>(exeBase + kStaticLoadClassRva), kStaticLoadClassPrologue,
-                    sizeof(kStaticLoadClassPrologue)) == 0 &&
-        std::memcmp(reinterpret_cast<const void*>(exeBase + kImGuiNewFrameRva), kNewFramePrologue,
-                    sizeof(kNewFramePrologue)) == 0;
+        skipBuildCheckEnv ||
+        (isReadable(exeBase + kStaticLoadClassRva, sizeof(kStaticLoadClassPrologue)) &&
+         std::memcmp(reinterpret_cast<const void*>(exeBase + kStaticLoadClassRva), kStaticLoadClassPrologue,
+                     sizeof(kStaticLoadClassPrologue)) == 0);
     if (!buildMatches) {
         SN2_LOG_ERROR("unsupported game build: expected the 0.2.0.1-141370 experimental executable "
-                      "(StaticLoadClass=0x%x NewFrame=0x%x); mod stays idle",
-                      static_cast<unsigned>(kStaticLoadClassRva), static_cast<unsigned>(kImGuiNewFrameRva));
+                      "(StaticLoadClass=0x%x); mod stays idle",
+                      static_cast<unsigned>(kStaticLoadClassRva));
         return false;
     }
 
@@ -822,29 +827,6 @@ bool installHooks(Tunnel* tunnel) {
     }
 
     bool ok = true;
-    // Best effort: the ImGui hook only exists in the real game executable, not
-    // in test harnesses. A failure here must not disable the tunnel hooks.
-    HMODULE exeModule = GetModuleHandleW(nullptr);
-    if (tunnel->skipImGuiHook()) {
-        SN2_LOG_WARN("debug: ImGui hook disabled by config (skip_imgui_hook)");
-        exeModule = nullptr;
-    }
-    if (exeModule != nullptr) {
-        void* imguiTarget = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(exeModule) + kImGuiNewFrameRva);
-        const MH_STATUS imguiStatus = MH_CreateHook(imguiTarget, reinterpret_cast<void*>(&detourImGuiNewFrame),
-                                                    reinterpret_cast<void**>(&g_originalImGuiNewFrame));
-        if (imguiStatus == MH_OK) {
-            g_imGuiNewFrameTarget = imguiTarget;
-            sn2lan::gameOverlayResolve(exeModule);
-        } else {
-            SN2_LOG_WARN("in-game overlay unavailable (ImGui::NewFrame hook: %s)",
-                         MH_StatusToString(imguiStatus));
-            g_originalImGuiNewFrame = nullptr;
-        }
-    } else {
-        SN2_LOG_WARN("main module not found; in-game overlay disabled");
-    }
-
     if (!ipMode && tunnel->skipEosHooks()) {
         SN2_LOG_WARN("debug: EOS P2P hooks disabled by config (skip_eos_hooks)");
     } else if (!ipMode) {
@@ -913,11 +895,6 @@ bool installHooks(Tunnel* tunnel) {
             g_voiceChatTickTarget = nullptr;
             g_originalVoiceChatTick = nullptr;
         }
-        if (g_imGuiNewFrameTarget != nullptr) {
-            MH_RemoveHook(g_imGuiNewFrameTarget);
-            g_imGuiNewFrameTarget = nullptr;
-            g_originalImGuiNewFrame = nullptr;
-        }
         MH_Uninitialize();
         return false;
     }
@@ -948,11 +925,6 @@ bool installHooks(Tunnel* tunnel) {
             g_voiceChatTickTarget = nullptr;
             g_originalVoiceChatTick = nullptr;
         }
-        if (g_imGuiNewFrameTarget != nullptr) {
-            MH_RemoveHook(g_imGuiNewFrameTarget);
-            g_imGuiNewFrameTarget = nullptr;
-            g_originalImGuiNewFrame = nullptr;
-        }
         MH_Uninitialize();
         return false;
     }
@@ -961,7 +933,7 @@ bool installHooks(Tunnel* tunnel) {
     SN2_LOG_INFO("%s hooks installed (socket filter: %s)", ipMode ? "engine" : "EOS P2P",
                  tunnel->socketName().c_str());
     if (g_staticLoadClassTarget != nullptr) {
-        SN2_LOG_INFO("net driver hook installed: StaticLoadClass -> UIpNetDriver (build 533)");
+        SN2_LOG_INFO("net driver hook installed: StaticLoadClass -> UIpNetDriver (0.2.0.1-141370)");
         SN2_LOG_INFO("voice chat tick suppressed while force_ip_driver=1");
         if (g_engineTickTarget != nullptr) {
             SN2_LOG_INFO("manual join ready; auto_connect: %s",
@@ -1031,11 +1003,6 @@ void unhookAllForUnload() {
         MH_RemoveHook(g_voiceChatTickTarget);
         g_voiceChatTickTarget = nullptr;
         g_originalVoiceChatTick = nullptr;
-    }
-    if (g_imGuiNewFrameTarget != nullptr) {
-        MH_RemoveHook(g_imGuiNewFrameTarget);
-        g_imGuiNewFrameTarget = nullptr;
-        g_originalImGuiNewFrame = nullptr;
     }
     if (g_api.receivePacket) {
         MH_RemoveHook(reinterpret_cast<void*>(g_api.receivePacket));

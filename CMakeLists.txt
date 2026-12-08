@@ -36,8 +36,7 @@ add_library(sn2lan SHARED
     src/log.cpp
     src/crashlog.cpp
     src/protocol.cpp
-    src/overlay.cpp
-    src/game_overlay.cpp
+    src/console.cpp
 )
 target_include_directories(sn2lan PRIVATE src)
 target_link_libraries(sn2lan PRIVATE minhook ws2_32)
@@ -68,8 +67,7 @@ add_library(sn2lan_dwmapi SHARED
     src/log.cpp
     src/crashlog.cpp
     src/protocol.cpp
-    src/overlay.cpp
-    src/game_overlay.cpp
+    src/console.cpp
 )
 target_include_directories(sn2lan_dwmapi PRIVATE src)
 target_link_libraries(sn2lan_dwmapi PRIVATE minhook ws2_32)
@@ -89,7 +87,7 @@ endif()
 # ---------------------------------------------------------------------------
 if(MINGW)
     # Loopback integration test for the UDP tunnel (run through Wine on Linux).
-    add_executable(test_tunnel tests/test_tunnel.cpp src/tunnel.cpp src/protocol.cpp src/control.cpp src/log.cpp)
+    add_executable(test_tunnel tests/test_tunnel.cpp src/tunnel.cpp src/protocol.cpp src/control.cpp src/log.cpp src/console.cpp)
     target_include_directories(test_tunnel PRIVATE src)
     target_link_libraries(test_tunnel PRIVATE ws2_32)
     target_compile_definitions(test_tunnel PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0601)

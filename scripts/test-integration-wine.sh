@@ -20,31 +20,33 @@ cp "$build/sn2lan.dll" "$work/"
 cat > "$work/host.ini" <<'INI'
 [tunnel]
 enabled = true
+force_ip_driver = 0
 role = host
 bind_address = 127.0.0.1
 bind_port = 27101
-overlay = false
+control_port = 27102
 debug = true
 INI
 
 cat > "$work/client.ini" <<'INI'
 [tunnel]
 enabled = true
+force_ip_driver = 0
 role = client
 bind_address = 127.0.0.1
 bind_port = 0
+control_port = 27103
 host = 127.0.0.1
 host_port = 27101
-overlay = false
 debug = true
 INI
 
 cd "$work"
-SN2LAN_CONFIG="$work/host.ini" SN2LAN_LOG="$work/host.log" wine ./harness.exe host >host.out 2>/dev/null &
+SN2LAN_SKIP_BUILD_CHECK=1 SN2LAN_CONFIG="$work/host.ini" SN2LAN_LOG="$work/host.log" wine ./harness.exe host >host.out 2>/dev/null &
 host_pid=$!
 sleep 1.5
 set +e
-SN2LAN_CONFIG="$work/client.ini" SN2LAN_LOG="$work/client.log" wine ./harness.exe client >client.out 2>/dev/null
+SN2LAN_SKIP_BUILD_CHECK=1 SN2LAN_CONFIG="$work/client.ini" SN2LAN_LOG="$work/client.log" wine ./harness.exe client >client.out 2>/dev/null
 client_code=$?
 wait $host_pid
 host_code=$?

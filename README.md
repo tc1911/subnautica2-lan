@@ -3,22 +3,23 @@
 把 Subnautica 2 的联机数据通道换成 **普通 UDP 直连**（可经 frp 映射到公网），
 不再依赖 Epic 的 EOS P2P 中继（relay）。
 
-- 主机：游戏内点「创建多人游戏」，引擎改用 `IpNetDriver` 监听 **UDP 7777**
-- 客户端：停在主菜单，按 **F8** 打开游戏内叠加层（画在游戏窗口里），
-  地址默认 `主机IP:7777`；点「连接」或按 **F9** 直接连
+- 只有一个 `dwmapi.dll`：不需要 UE4SS，也不区分主机包/客户端包
+- **谁点「创建多人游戏」，谁就是主机**，引擎改用 `IpNetDriver` 监听 **UDP 7777**
+- 启动游戏会额外打开一个 **控制台窗口**：实时显示日志，加入时在里面输入
+  `join 主机IP:7777`
 - 所有玩家都需要安装本 mod，并且都切到 Steam 的 **experimental 测试分支**（版本 0.2.0.1-141370）
 
 仓库：<https://github.com/tc1911/subnautica2-lan> ｜ 版本 `0.1.0` ｜ 支持 0.2.0.1-141370（experimental）
 
-> 主机和每个客户端都要用**同一份包**：对比 `sn2lan.log` 第一行的
-> `SN2LAN 0.1.0 (build ...)`。握手只校验协议号（目前都是 1），不同构建之间
-> 也可能握手成功却进不去，所以版本不一致要靠这行日志确认。
+> 每个人都要用**同一份 DLL**：对比控制台第一行的 `SN2LAN 0.1.0 ...`。
+> 握手只校验协议号（目前都是 1），不同构建之间也可能握手成功却进不去，
+> 所以版本不一致要靠这行日志确认。
 
 支持的两种模式：
 
 | 模式 | `force_ip_driver` | 数据通道 | 说明 |
 | --- | --- | --- | --- |
-| IP 直连（默认） | `1` | UDP 7777 | 不需要 EOS 大厅，主机开房、客户端按 IP 进 |
+| IP 直连（默认） | `1` | UDP 7777 | 不需要 EOS 大厅，谁开房谁是主机，其他人按 IP 进 |
 | EOS 隧道 | `0` | UDP 28015 | 保留官方邀请流程，只替换数据面，绕开中继 |
 
 ## 工作原理
@@ -26,15 +27,15 @@
 ### IP 直连模式
 
 ```
- client A ──UDP 7777──┐
-                      ├──> frps（公网）──> frpc ──> host:7777
- client B ──UDP 7777──┘
+  friend A ──UDP 7777──┐
+                       ├──> frps（公网）──> frpc ──> host:7777
+  friend B ──UDP 7777──┘
 ```
 
 1. 挂钩 `StaticLoadClass`：游戏要加载 `NetDriverEOS` 时换成 `UIpNetDriver`，
    主机因此用普通 UDP 7777 监听（日志 `IpNetDriver listening on port 7777`）。
 2. 握手走 **TCP 7777**（与游戏的 UDP 7777 同号，端口空间独立）：
-   客机点「连接」后先发 `HELLO`，主机按是否已开房回 `WELCOME`
+   客机输入 `join` 后先发 `HELLO`，主机按是否已开房回 `WELCOME`
    （0=可以进、1=还没开房、2=版本不一致），握手成功再调
    `UEngine::SetClientTravel("IP:7777?<登录串>")` 进图。
    IP 模式下不再使用 28015。
@@ -53,8 +54,8 @@
 ## 安装
 
 mod 自带加载器：`dwmapi.dll` 是游戏启动时会加载的系统 DLL，这里换成代理，
-在进程内启动 mod。**不需要 UE4SS**（build 533 目前没有可用的 UE4SS：
-SN2 fork 的 1.0.0 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
+在进程内启动 mod。**不需要 UE4SS**（当前版本没有可用的 UE4SS：
+SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
 
 1. 把 `dwmapi.dll` 和 `config.ini` 复制到
    `Subnautica2\Binaries\Win64\`（与 `Subnautica2-Win64-Test.exe` 同目录）。
@@ -72,35 +73,67 @@ SN2 fork 的 1.0.0 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）
    ```
 3. 卸载：删掉这两个文件即可，游戏本体没有改动。
 
-### 主机
+`config.ini` 可以不要：所有默认值就是推荐配置（IP 直连、握手端口 7777）。
+
+## 开房（主机）
 
 1. 启动游戏，**等主菜单完全出来**（EOS 登录最长约 1 分钟）。
    登录没完成就点创建会报 `Could not retrieve UniqueNetId for Player`。
-2. 点「创建多人游戏」并进存档。
-3. `sn2lan.log` 出现下面两行即就绪：
+2. 点「创建多人游戏」并进存档。控制台窗口这时会出现：
 
    ```
-   net driver hook installed: StaticLoadClass -> UIpNetDriver
-   IpNetDriver listening on port 7777
+   net driver hook installed: StaticLoadClass -> UIpNetDriver (0.2.0.1-141370)
+   handshake port 7777 (tcp) is listening
+   room: open (this machine is listening)
    ```
-4. 把 **UDP 7777**（游戏数据）和 **TCP 7777**（握手）映射到公网；
+
+3. 把 **UDP 7777**（游戏数据）和 **TCP 7777**（握手）映射到公网；
    frp 里就是同一个 `remotePort = 7777` 的两条 proxy（`type = "udp"` / `"tcp"`）。
+4. 主机什么都不用输入，把公网地址和 7777 告诉朋友即可。
 
-### 客户端
+## 加入（客户端）
 
-1. `config.ini` 里填好 `host`（打包时用 `HOST_ADDR=你的公网地址` 预填，否则就是 `YOUR-HOST-IP`）。
-2. 启动游戏，等主菜单出现。
-3. 按 **F8** 打开游戏内面板：地址框默认是 `主机IP:7777`，点「Connect」按钮或按 **F9**。
-   主机还没开房也可以点，连不上就再点一次。
-4. 叠加层底部会显示握手结果（「主机还没点创建多人游戏」/「连接失败: …」）；
-   成功时日志出现：
+1. 启动游戏，等主菜单出现。控制台窗口会自动弹出。
+2. 在控制台里输入：
+
+   ```
+   join 118.190.134.70:7777
+   ```
+
+   局域网就填内网地址，例如 `join 192.168.1.20:7777`。端口不写则用
+   `control_port`（默认 7777）。
+3. 控制台会回答其中一种：
+
+   ```
+   handshake ok, joining 118.190.134.70:7777 ...          成功，开始进图
+   host is online, but it has not clicked Create multiplayer yet   主机还没开房
+   handshake failed: ...                                   地址/frp/防火墙问题
+   ```
+
+4. 成功时日志出现：
 
    ```
    handshake ok, joining <host>:7777
    manual join: ClientTravel to <host>:7777?...
    ```
 
-如果想让客户端自动进图，在 `config.ini` 里取消 `auto_connect` 的注释即可。
+想省掉每次输入，可以在 `config.ini` 里取消 `auto_connect` 的注释（见下）。
+
+## 控制台窗口
+
+游戏启动时会多出一个标题为 `SN2LAN - log console` 的窗口，内容和 `sn2lan.log`
+相同（带时间），并接受命令：
+
+| 命令 | 作用 |
+| --- | --- |
+| `join <ip[:port]>` | 握手并加入主机，例如 `join 1.2.3.4:7777` |
+| `status` | 当前模式、握手端口是否在听、房间状态、玩家数、身份、hook 状态 |
+| `port <n>` | 改握手端口（默认 7777，需与主机一致） |
+| `version` | 打印 mod 版本 |
+| `clear` | 清屏 |
+| `help` | 命令列表 |
+
+命令大小写不敏感；`connect` 是 `join` 的别名。窗口关掉不影响游戏，日志仍然写文件。
 
 ## 身份：SteamID、SonarPlayerId 和游客
 
@@ -118,53 +151,22 @@ SN2 fork 的 1.0.0 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）
 客户端会先等 45 秒登录串，再退回 SteamID 连接；期间日志每 15 秒提示一次。
 手动指定可以用 `config.ini` 的 `login_options`（原样拼在 `IP:7777` 后面）。
 
-## 游戏内叠加层（F8 / F9）
-
-`dwmapi.dll` 用游戏自带的 ImGui 在主菜单/游戏里画一个面板，不需要切换窗口：
-
-- Role / Status / Identity：角色、目标地址、主机是否已开房、是否已读到登录串
-- Host address / Port：**点输入框即可编辑**（`Backspace` 删除，`Enter` 或 `Esc`
-  结束编辑）；`Connect` 按当前地址与端口发起握手，`Hide` 收起面板
-- 面板打开时，落在面板上的鼠标点击会被 mod 吃掉，不会误触游戏菜单
-
-| 键 | 作用 |
-| --- | --- |
-| **F8** | 显示 / 隐藏面板 |
-| **F9** | 用当前地址直接连接（**完全不依赖鼠标**） |
-| **Tab / ↑ ↓** | 在「地址 → 端口 → Connect → Hide」之间切换（当前行前面有 `> `） |
-| **Enter** | 编辑选中的地址/端口；再按一次结束编辑；在 Connect / Hide 上按即执行 |
-| **Esc** | 收起面板 |
-| **F7** | 重新校准鼠标 |
-
-**位置校准**：第一次运行会显示 `SN2LAN setup`，对着蓝色 `+` 点两下（面板会在两次
-点击之间移动），两次结果一致才生效，偏移存到 `Binaries\Win64\sn2lan_ui.txt`。
-以后换了分辨率、拖动过窗口、或点击明显偏移时按 **F7** 重新点两下；如果越校越偏，
-删掉 `sn2lan_ui.txt` 再按 F7。Linux + niri 这类会平移窗口的合成器上，固定偏移
-本身不可靠（窗口被移动后坐标会漂），这时直接用键盘或 F9。
-
-面板用 ASCII 绘制（游戏自带 ImGui 字体没有中文字形）；桌面小窗版本仍保留，
-在 `config.ini` 里设 `overlay_mode = window` 可回退。若游戏 60 秒内没有产生
-ImGui 帧（例如测试 harness），会自动回退到桌面小窗。
-
 ## 配置
 
-完整键见 `config.example.ini`，常用的：
+完整键见 `config.ini`（默认值即推荐值），常用的：
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `enabled` | `true` | 总开关 |
-| `role` | `host` | `host` / `client` |
 | `force_ip_driver` | `1` | `1` 用 UIpNetDriver 直连；`0` 走 EOS 隧道 |
-| `bind_port` | `28015` | EOS 隧道本地端口；客户端建议 `0`（系统分配） |
 | `control_port` | `7777` | IP 模式 TCP 握手端口（与游戏 UDP 同号） |
-| `host` / `host_port` | — | 客户端连接的主机地址（隧道用） |
-| `overlay` | `true` | 游戏内叠加层（F8/F9 手动加入） |
-| `overlay_mode` | `imgui` | `imgui` 画在游戏窗口内；`window` 用独立小窗（兼容性回退） |
-| `auto_connect` | 空 | 可选：客户端自动进图地址，如 `1.2.3.4:7777` |
-| `auto_connect_delay` | `20` | 主机开房后等待多少秒再进（1–600） |
+| `bind_port` | `28015` | EOS 隧道本地端口；客户端建议 `0`（系统分配） |
+| `host` / `host_port` | — | EOS 隧道模式下主机地址 |
+| `auto_connect` | 空 | 可选：启动后自动进图地址，如 `1.2.3.4:7777` |
+| `auto_connect_delay` | `20` | 等多少秒再进（1–600） |
 | `login_options` | 空 | 手动指定登录串，空则自动抓日志 |
 | `mtu` | `1400` | 隧道分片大小（512–2000） |
-| `debug` | `true` | 详细日志 |
+| `debug` | `false` | 详细日志（排障时打开） |
 
 ## frp
 
@@ -190,16 +192,16 @@ ImGui 帧（例如测试 harness），会自动回退到桌面小窗。
 
 | 现象 | 处理 |
 | --- | --- |
-| `EOS SDK module not found` | 确认 `Engine\Binaries\Win64\EOSSDK-Win64-Shipping.dll` 存在 |
-| `unsupported game build: expected the 0.2.0.1-141370 experimental executable` | 游戏不是 experimental 分支的构建；Steam → 属性 → 测试版 → `experimental`，或换回对应的 dll |
+| 没有控制台窗口 | `dwmapi.dll` 没被加载：确认放在 `Binaries\Win64\`，Proton 要设 `WINEDLLOVERRIDES="dwmapi=n,b"` |
+| `EOS SDK module not found` | 仅 EOS 隧道模式需要；确认 `Engine\Binaries\Win64\EOSSDK-Win64-Shipping.dll` 存在 |
+| `unsupported game build: expected the 0.2.0.1-141370 experimental executable` | 游戏不是 experimental 分支的构建；Steam → 属性 → 测试版 → `experimental` |
 | `MH_CreateHook ... NOT_EXECUTABLE` | mod 与游戏版本不匹配 |
 | 主机点创建报 `Could not retrieve UniqueNetId` | EOS 登录未完成，重启 Steam/游戏后再试 |
-| `handshake ... cannot resolve host` | `config.ini` 里还是 `YOUR-HOST-IP`，或域名写错 |
-| `handshake ... no reply` | 主机侧没有 `control server listening on TCP 7777`（旧包/没启动），或 TCP 7777 没映射 |
+| `join` 提示 `cannot resolve host` | 地址写错，或用了域名但 DNS 不通 |
+| `handshake ... no reply` | 主机侧没有 `handshake port 7777 (tcp) is listening`（没启动/旧 DLL），或 TCP 7777 没映射 |
 | `handshake ... connect timeout` | TCP 7777 不通：frp 只映射了 UDP、防火墙、云安全组 |
 | 握手成功但进不去 | 主机侧确认 `IpNetDriver listening on port 7777`；UDP 7777 是否映射 |
 | 进图瞬间崩溃 | 确认 `force_ip_driver=1` 且日志有 `voice chat tick suppressed` |
-| 面板点不动 / 点偏了 | 按 **F7** 对着 `+` 点两下重新校准，或删 `sn2lan_ui.txt`；也可用 Tab/Enter/F9 |
 | 某位玩家掉帧/卡顿 | 与网络无关：先用单人模式对照，排查首次着色器编译、GC、机器性能 |
 | 人物创建是灰的 | 登录串里连 SteamID 都没有，检查 `login_options` |
 
@@ -208,9 +210,9 @@ ImGui 帧（例如测试 harness），会自动回退到桌面小窗。
 ```
 scripts/build.sh      # MinGW 交叉编译 sn2lan.dll + dwmapi.dll
 scripts/test.sh       # 协议单测
-scripts/test-tunnel-wine.sh   # Wine 下 UDP 隧道集成测试
+scripts/test-tunnel-wine.sh       # Wine 下 UDP 隧道集成测试
 scripts/test-integration-wine.sh  # 假 EOS DLL + 端到端
-scripts/package.sh    # 生成 host/client 两个 zip（HOST_ADDR 可覆盖）
+scripts/package.sh    # 生成单一 zip：dist/SN2LAN-<版本>.zip
 ```
 
 线协议见 [`docs/protocol.md`](docs/protocol.md)，测试说明见

@@ -305,6 +305,7 @@ void Tunnel::recvLoop() {
     // Frames can be as large as the configured MTU; a fixed 2 KB buffer would
     // silently truncate them and every big packet would fail to parse.
     std::vector<uint8_t> buffer(std::max<size_t>(options_.mtu, 2048) + 64);
+    SN2_LOG_DEBUG("recv loop started (socket=%llu)", static_cast<unsigned long long>(socket_));
     while (running_.load(std::memory_order_relaxed)) {
         sockaddr_in from{};
         int fromLen = sizeof(from);
@@ -321,9 +322,14 @@ void Tunnel::recvLoop() {
                 continue;
             }
             if (err == WSAENOTSOCK || err == WSAEINTR) {
+                SN2_LOG_DEBUG("recv loop exiting on socket error %d", err);
                 break;
             }
-            SN2_LOG_DEBUG("recvfrom failed: %d", err);
+            static int loggedErrors = 0;
+            if (loggedErrors < 5) {
+                ++loggedErrors;
+                SN2_LOG_DEBUG("recvfrom failed: %d", err);
+            }
             Sleep(10);
             continue;
         }

@@ -1,5 +1,7 @@
 #include "log.h"
 
+#include "console.h"
+
 #include <windows.h>
 
 #include <cstdarg>
@@ -118,6 +120,7 @@ void logWrite(LogLevel level, const char* file, int line, const char* fmt, ...) 
     }
 
     OutputDebugStringA(line_buf);
+    consoleMirror(level, message);
     if (level == LogLevel::Error) {
         std::fputs(line_buf, stderr);
         std::fflush(stderr);

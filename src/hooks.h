@@ -19,7 +19,7 @@ void removeHooks();
 // away, so no game thread can be inside a detour any more.
 void unhookAllForUnload();
 
-// Manual join from the overlay: "ip:port". Picked up by the world tick hook.
+// Manual join typed in the console: "ip:port". Picked up by the world tick hook.
 void requestJoin(const std::string& target);
 std::string loginOptionsPreview();
 bool joinIssued();

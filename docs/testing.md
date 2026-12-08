@@ -10,7 +10,7 @@
 | `./scripts/test-tunnel-wine.sh` | Wine 下真实 UDP 回环 + 分片重组（18 项） |
 | `./scripts/test-integration-wine.sh` | 端到端：假 `EOSSDK-Win64-Shipping.dll` + 两个进程 + 真实 hook |
 | `./scripts/build.sh` | 交叉编译 `sn2lan.dll` 与 `dwmapi.dll` |
-| `./scripts/package.sh` | 生成 `dist/SN2LAN-{host,client}-<version>.zip` |
+| `./scripts/package.sh` | 生成单一包 `dist/SN2LAN-<version>.zip` |
 
 `test-integration-wine.sh` 在 `build/integration/` 放一个假的
 `EOSSDK-Win64-Shipping.dll`（P2P 函数永远返回「没有包」），两个 `harness.exe`
@@ -26,62 +26,73 @@
 
 ## 真机测试（Windows，IP 直连模式）
 
-两端都必须用同一个包版本（启动日志第一行 `SN2LAN 0.1.0 (build ...)` 要一致）。
+所有玩家都使用同一份包、同一个游戏分支（Steam → 属性 → 测试版 →
+`experimental`，版本 0.2.0.1-141370）。控制台第一行的 `SN2LAN 0.1.0 ...`
+应完全一致。
 
 ### 主机
 
 1. 把 `dwmapi.dll`、`config.ini` 放进 `Subnautica2\Binaries\Win64\`
-   （不需要 UE4SS；当前所有 UE4SS 都不支持 build 533）。
+   （不需要 UE4SS；当前所有 UE4SS 都不支持这个构建）。
 2. 启动 Steam 并登录，再启动游戏，**等主菜单完全出来**（EOS 登录最长约 1 分钟）。
-3. 点「创建多人游戏」并进存档。以下四行都应出现：
+   控制台窗口标题是 `SN2LAN - log console`。
+3. 点「创建多人游戏」并进存档。控制台依次出现：
 
    ```
-   SN2LAN 0.1.0 (build ...) loading from ...\Binaries\Win64
-   net driver hook installed: StaticLoadClass -> UIpNetDriver
-   control server listening on TCP 7777
-   IpNetDriver listening on port 7777
+   net driver hook installed: StaticLoadClass -> UIpNetDriver (0.2.0.1-141370)
+   handshake port 7777 (tcp) is listening
+   room: open (this machine is listening) - friends can join now
    ```
+
+   游戏日志同时出现 `IpNetDriver listening on port 7777`。
 
 4. 公网联机时把 **TCP 7777 + UDP 7777** 都映射出去（frp 用同一 `remotePort`）。
+5. 在控制台输入 `status` 应看到 `room : open`、`handshake : tcp 7777 (listening)`。
 
-### 客户端
+### 客机
 
-1. 同样放入 `dwmapi.dll`、`config.ini`；`host` 填主机地址（或打包时用
-   `HOST_ADDR=` 预填）。
-2. 启动游戏，停在主菜单，按 **F8** 打开面板：
-   - 面板第二行显示握手结果；地址框里是 `主机IP:7777`；
-   - 点 `Connect`，或直接按 **F9**（不依赖鼠标）。
-3. 成功时 `sn2lan.log`：
+1. 放同样的两个文件，**不需要改任何配置**。
+2. 启动游戏，等主菜单出现，然后在控制台窗口输入：
+
+   ```
+   join <主机地址>:7777
+   ```
+
+   局域网用内网地址（`join 192.168.1.20:7777`），公网用映射后的地址。
+3. 控制台会回答其中一种：
+
+   ```
+   handshake ok, joining <host>:7777 ...                          成功，开始进图
+   host is online, but it has not clicked Create multiplayer yet  主机还没开房
+   handshake failed: ...                                          地址/frp/防火墙问题
+   ```
+
+4. 日志：
 
    ```
    handshake ok, joining <host>:7777
    manual join: ClientTravel to <host>:7777?PlatformUserId=...
-   net driver hook installed: StaticLoadClass -> UIpNetDriver
    ```
 
    游戏日志 `Subnautica2\Saved\Logs\Subnautica2.log` 出现
    `Welcomed by server (Level: /Game/Maps/Main/L_Main)` 即已进入主机世界。
 
-### 鼠标 / 键盘
+### 控制台可用命令
 
-- 键盘全程可用：F8 显示隐藏，Tab / ↑↓ 选行，Enter 编辑或连接，Esc 收起，F9 直连。
-- 鼠标点击由 mod 截获后写给游戏的 ImGui。**第一次运行**会要求校准：对着蓝色 `+`
-  点两下（面板会在两次点击之间移动），两次结果不一致会自动重来。
-- 之后若换了分辨率、拖动过窗口或点击明显偏移，按 **F7** 重新点两下即可；
-  实在不行删掉 `Binaries\Win64\sn2lan_ui.txt` 再按 F7。
+`join <ip[:port]>`、`status`、`port <n>`、`version`、`clear`、`help`。
 
 ## 排查顺序
 
 | 现象 | 先看 |
 | --- | --- |
-| 日志里没有 `SN2LAN ... loading from` | `dwmapi.dll` 没放到 `Binaries\Win64\`，或被别的 `dwmapi.dll` 抢先加载 |
-| `unsupported game build: expected the 0.2.0.1-141370 experimental executable` | 客户端不是 experimental 分支构建 |
+| 没有控制台窗口 | `dwmapi.dll` 没放到 `Binaries\Win64\`，或被别的 `dwmapi.dll` 抢先加载；Proton 需 `WINEDLLOVERRIDES="dwmapi=n,b"` |
+| `unsupported game build: expected the 0.2.0.1-141370 experimental executable` | 游戏不是 experimental 分支构建 |
 | `MH_CreateHook ... NOT_EXECUTABLE` | mod 与游戏版本不匹配 |
-| `handshake ... cannot resolve host` | `config.ini` 里还是 `YOUR-HOST-IP` 占位符，或域名写错 |
-| `handshake ... no reply` | 主机侧没有 `control server listening on TCP 7777`（旧包/没启动），或 TCP 7777 没映射 |
-| `handshake ... connect timeout` | TCP 7777 不通：frp 只映射了 UDP、防火墙、云安全组 |
+| `join` 提示 `usage: join ...` | 没带地址，或端口不是数字 |
+| `handshake failed: ... cannot resolve host` | 域名写错或 DNS 不通 |
+| `handshake failed: ... no reply` | 主机侧没有 `handshake port 7777 (tcp) is listening`（没启动/旧 DLL），或 TCP 7777 没映射 |
+| `handshake failed: ... connect timeout` | TCP 7777 不通：frp 只映射了 UDP、防火墙、云安全组 |
 | 握手成功但进不去 | 主机侧看 `IpNetDriver listening on port 7777`；UDP 7777 是否映射；进图瞬间是否崩溃（语音 Tick） |
-| 面板能显示但点不动 | 校准问题，按 F7 点两下 `+`；或先用键盘 Tab/Enter/F9 |
 | 某位玩家掉帧、卡顿 | 与网络无关：先单人模式对照，检查是否首次着色器（PSO）编译、GC 或机器性能 |
 
 ## 回归 EOS 隧道模式（可选）
