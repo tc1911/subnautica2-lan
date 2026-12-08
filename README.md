@@ -57,7 +57,7 @@ mod 自带加载器：`dwmapi.dll` 是游戏启动时会加载的系统 DLL，�
 在进程内启动 mod。**不需要 UE4SS**（当前版本没有可用的 UE4SS：
 SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
 
-1. 把 `dwmapi.dll` 和 `config.ini` 复制到
+1. 把 `dwmapi.dll` 复制到
    `Subnautica2\Binaries\Win64\`（与 `Subnautica2-Win64-Test.exe` 同目录）。
    日志写在同目录的 `sn2lan.log`。
 2. Linux/Proton 需要让 Wine 优先加载这份 native DLL：
@@ -71,9 +71,11 @@ SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
    ```
    wine reg add 'HKCU\Software\Wine\DllOverrides' /v dwmapi /d "native,builtin" /f
    ```
-3. 卸载：删掉这两个文件即可，游戏本体没有改动。
+3. 卸载：删掉这一个文件即可，游戏本体没有改动。
 
-`config.ini` 可以不要：所有默认值就是推荐配置（IP 直连、握手端口 7777）。
+**只有一个 DLL，不需要任何配置文件**：默认值就是推荐配置（IP 直连、握手端口 7777）。
+只有当你想改端口、开调试日志或走 EOS 隧道时，才需要在同目录自己建一个
+`config.ini`（可选，键见文末「配置」）。
 
 ## 开房（主机）
 
@@ -117,7 +119,7 @@ SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
    manual join: ClientTravel to <host>:7777?...
    ```
 
-想省掉每次输入，可以在 `config.ini` 里取消 `auto_connect` 的注释（见下）。
+想省掉每次输入，可以在可选的 `config.ini` 里设置 `auto_connect`（见下）。
 
 ## 控制台窗口
 
@@ -149,11 +151,12 @@ SN2 fork 会 `PS scan timed out`，上游 v4.0.0 进大厅后崩溃）。
   匹配到原来的 PlayerState；只有连 SteamID 都没有时才会变成「游客」，人物创建变灰。
 
 客户端会先等 45 秒登录串，再退回 SteamID 连接；期间日志每 15 秒提示一次。
-手动指定可以用 `config.ini` 的 `login_options`（原样拼在 `IP:7777` 后面）。
+手动指定可以用可选 `config.ini` 的 `login_options`（原样拼在 `IP:7777` 后面）。
 
-## 配置
+## 配置（可选）
 
-完整键见 `config.ini`（默认值即推荐值），常用的：
+分发包里不带配置文件。只有需要覆盖默认值时才在 DLL 同目录建 `config.ini`
+（缺行即用默认值），常用的：
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |

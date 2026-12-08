@@ -32,7 +32,7 @@
 
 ### 主机
 
-1. 把 `dwmapi.dll`、`config.ini` 放进 `Subnautica2\Binaries\Win64\`
+1. 把 `dwmapi.dll` 放进 `Subnautica2\Binaries\Win64\`（只需这一个文件，不需要配置）
    （不需要 UE4SS；当前所有 UE4SS 都不支持这个构建）。
 2. 启动 Steam 并登录，再启动游戏，**等主菜单完全出来**（EOS 登录最长约 1 分钟）。
    控制台窗口标题是 `SN2LAN - log console`。

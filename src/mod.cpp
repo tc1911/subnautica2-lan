@@ -300,7 +300,12 @@ bool startInternal() {
     sn2lan::consolePrintf("type help for the command list. log file: sn2lan.log");
 
     if (!configOk) {
-        SN2_LOG_WARN("no usable config.ini (%s); using defaults", error.c_str());
+        if (error == "config file not found") {
+            SN2_LOG_INFO("no config.ini; running with built-in defaults (ip mode, handshake tcp %u)",
+                         g_config.controlPort);
+        } else {
+            SN2_LOG_WARN("no usable config.ini (%s); using defaults", error.c_str());
+        }
     }
 
     if (!g_config.enabled) {

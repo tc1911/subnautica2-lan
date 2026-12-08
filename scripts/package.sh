@@ -15,7 +15,6 @@ rm -rf "$stage"
 mkdir -p "$stage/docs"
 
 cp "$build_dir/dwmapi.dll" "$stage/"
-cp "$root/packaging/config.ini" "$stage/config.ini"
 cp "$root/README.md" "$stage/"
 cp "$root/LICENSE" "$stage/"
 cp "$root/docs/protocol.md" "$root/docs/testing.md" "$stage/docs/"
@@ -31,9 +30,10 @@ Install (no UE4SS needed, one package for host and client):
      (0.2.0.1-141370). Everyone must be on the same branch: the mod only
      patches that build and stays idle on anything else ("unsupported game
      build" in the log; the game itself still runs).
-  1. Copy dwmapi.dll and config.ini into
+  1. Copy dwmapi.dll into
        Subnautica2\Binaries\Win64\
      (next to Subnautica2-Win64-Test.exe). Do not replace the exe.
+     That is the whole install: one DLL, no config file.
   2. Start Steam, log in, then start the game. A second window titled
      "SN2LAN - log console" opens: it shows the log and takes commands.
   3. HOST: click "Create multiplayer" and load your save. The console shows
@@ -59,7 +59,7 @@ Install (no UE4SS needed, one package for host and client):
   7. Voice chat is unavailable in IP mode (there is no EOS voice session).
   8. Linux/Proton: launch with WINEDLLOVERRIDES="dwmapi=n,b" %command%
      (or set dwmapi=native,builtin in the prefix registry).
-  9. Uninstall: delete dwmapi.dll and config.ini.
+  9. Uninstall: delete dwmapi.dll.
 
 Logs: sn2lan.log next to the DLL. Every player should run the same build:
 compare the first console line ("SN2LAN ${version} ...").
