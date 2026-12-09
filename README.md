@@ -1,5 +1,13 @@
 # SN2LAN — Subnautica 2 直连联机
 
+> **⚠️ 本仓库已停用。**
+>
+> 独立代理 DLL 版本不再维护，联机功能已迁移为 SN2Loader 插件：
+> <https://github.com/tc1911/sn2-lan-plugin>
+>
+> 新版本不再自带 `dwmapi.dll` 代理和 MinHook，钩子、控制台、日志都交给
+> [SN2Loader](https://github.com/tc1911/sn2-loader)。请使用新仓库的插件包。
+
 把 Subnautica 2 的联机数据通道换成 **普通 UDP 直连**（可经 frp 映射到公网），
 不再依赖 Epic 的 EOS P2P 中继（relay）。
 
